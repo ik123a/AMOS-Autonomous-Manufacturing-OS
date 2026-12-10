@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Box, Typography, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, Button, Stack, TextField, MenuItem,
@@ -8,40 +8,41 @@ import { getAlerts, acknowledgeAlert, resolveAlert, Alert as AlertType } from '.
 import AlertBadge from '../components/AlertBadge';
 import StatusDot from '../components/StatusDot';
 
-const DEMO_ALERTS: AlertType[] = [
-  { id: 'a1', device_id: 'edge-plant1-003', sensor_name: 'Vibration', anomaly_score: 0.12, severity: 'high', status: 'new', message: 'Vibration on Motor-07 exceeded warning threshold (12.3mm/s)', value: 12.3, threshold: 0.05, created_at: new Date(Date.now() - 1800000).toISOString() },
-  { id: 'a2', device_id: 'edge-plant1-005', sensor_name: 'Temperature', anomaly_score: 0.31, severity: 'critical', status: 'new', message: 'Spindle temperature critical: 87°C (limit: 85°C)', value: 87.0, threshold: 0.05, recommended_action: 'Immediate shutdown recommended', created_at: new Date(Date.now() - 600000).toISOString() },
-  { id: 'a3', device_id: 'edge-plant1-001', sensor_name: 'Cycle_Time', anomaly_score: 0.07, severity: 'medium', status: 'acknowledged', message: 'Cycle time variance increased by 15% from baseline', value: 19.2, threshold: 0.05, created_at: new Date(Date.now() - 7200000).toISOString() },
-  { id: 'a4', device_id: 'edge-plant1-002', sensor_name: 'Torque', anomaly_score: 0.04, severity: 'low', status: 'resolved', message: 'Minor torque fluctuation detected on Spindle-03', value: 46.5, threshold: 0.05, created_at: new Date(Date.now() - 14400000).toISOString() },
-];
-
 export default function Alerts() {
   const [alerts, setAlerts] = useState<AlertType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [filterStatus, setFilterStatus] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('');
   const [snackbar, setSnackbar] = useState<{ open: boolean; msg: string; sev: 'success' | 'error' }>({ open: false, msg: '', sev: 'success' });
 
-  const load = useCallback(async () => {
-    try {
-      const data = await getAlerts(undefined, filterStatus || undefined, filterSeverity || undefined);
-      setAlerts(data.alerts.length ? data.alerts : DEMO_ALERTS);
-    } catch {
-      setAlerts(DEMO_ALERTS);
-    } finally {
-      setLoading(false);
-    }
-  }, [filterStatus, filterSeverity]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadFailed(false);
+    getAlerts(undefined, filterStatus || undefined, filterSeverity || undefined, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setAlerts(data.alerts);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setAlerts([]);
+        setLoadFailed(true);
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [filterStatus, filterSeverity, refresh]);
 
-  useEffect(() => { load(); }, [load]);
+  const reload = () => setRefresh((previous) => previous + 1);
 
   const handleAck = async (id: string) => {
-    try { await acknowledgeAlert(id); load(); setSnackbar({ open: true, msg: 'Alert acknowledged', sev: 'success' }); }
+    try { await acknowledgeAlert(id); reload(); setSnackbar({ open: true, msg: 'Alert acknowledged', sev: 'success' }); }
     catch { setSnackbar({ open: true, msg: 'Failed to acknowledge', sev: 'error' }); }
   };
 
   const handleResolve = async (id: string) => {
-    try { await resolveAlert(id); load(); setSnackbar({ open: true, msg: 'Alert resolved', sev: 'success' }); }
+    try { await resolveAlert(id); reload(); setSnackbar({ open: true, msg: 'Alert resolved', sev: 'success' }); }
     catch { setSnackbar({ open: true, msg: 'Failed to resolve', sev: 'error' }); }
   };
 
@@ -51,8 +52,6 @@ export default function Alerts() {
     critical: alerts.filter((a) => a.severity === 'critical').length,
   };
 
-  if (loading) return <Box display="flex" justifyContent="center" mt={8}><CircularProgress sx={{ color: 'primary.main' }} /></Box>;
-
   return (
     <Box>
       <Typography variant="h4" fontWeight={700} gutterBottom sx={{ letterSpacing: '-0.02em' }}>Alert Management</Typography>
@@ -60,9 +59,9 @@ export default function Alerts() {
 
       {/* Summary chips */}
       <Stack direction="row" spacing={1.5} mb={3}>
-        <Chip label={`Total: ${counts.total}`} variant="outlined" size="small" />
-        <Chip label={`New: ${counts.new}`} color={counts.new > 0 ? 'error' : undefined} variant={counts.new > 0 ? 'filled' : 'outlined'} size="small" />
-        <Chip label={`Critical: ${counts.critical}`} color="error" variant="outlined" size="small" />
+        <Chip label={`Total: ${loading || loadFailed ? '—' : counts.total}`} variant="outlined" size="small" />
+        <Chip label={`New: ${loading || loadFailed ? '—' : counts.new}`} color={counts.new > 0 ? 'error' : undefined} variant={counts.new > 0 ? 'filled' : 'outlined'} size="small" />
+        <Chip label={`Critical: ${loading || loadFailed ? '—' : counts.critical}`} color="error" variant="outlined" size="small" />
       </Stack>
 
       {/* Filters */}
@@ -82,7 +81,12 @@ export default function Alerts() {
         </TextField>
       </Stack>
 
-      <TableContainer component={Paper}>
+      {loadFailed && (
+        <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" onClick={reload}>Retry</Button>}>
+          Alerts are unavailable. Current alert status is unknown.
+        </Alert>
+      )}
+      <TableContainer component={Paper} aria-busy={loading}>
         <Table>
           <TableHead>
             <TableRow>
@@ -96,7 +100,13 @@ export default function Alerts() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {alerts.length === 0 ? (
+            {loading ? (
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+                <CircularProgress size={25} aria-label="Loading alerts" />
+              </TableCell></TableRow>
+            ) : loadFailed ? (
+              <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4 }}>Alert records could not be verified.</TableCell></TableRow>
+            ) : alerts.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
                   <Typography variant="body2" color="text.secondary">No alerts match the current filters</Typography>

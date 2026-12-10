@@ -22,20 +22,28 @@ export default function Dashboard() {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [demoMachines, setDemoMachines] = useState(false);
+  const [alertTotal, setAlertTotal] = useState<number | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    Promise.all([getMachines(), getAlerts(undefined, 'new').catch(() => ({ alerts: [] as Alert[], total: 0 }))])
-      .then(([m, a]) => {
-        setMachines(m.length ? m : DEMO_MACHINES);
-        setAlerts(a.alerts.slice(0, 8));
-      })
-      .catch(() => {
-        setError('Backend unavailable — showing demo data');
-        setMachines(DEMO_MACHINES);
-      })
-      .finally(() => setLoading(false));
+    let active = true;
+    Promise.allSettled([getMachines(), getAlerts(undefined, 'new')])
+      .then(([machineResult, alertResult]) => {
+        if (!active) return;
+        if (machineResult.status === 'fulfilled') {
+          setMachines(machineResult.value);
+        } else {
+          setDemoMachines(true);
+          setMachines(DEMO_MACHINES);
+        }
+        if (alertResult.status === 'fulfilled') {
+          setAlerts(alertResult.value.alerts.slice(0, 8));
+          setAlertTotal(alertResult.value.total);
+        }
+        setLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
   if (loading) {
@@ -64,9 +72,9 @@ export default function Dashboard() {
             Real-time health monitoring · {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </Typography>
         </Box>
-        {error && (
-          <MuiAlert severity="info" sx={{ maxWidth: 320 }} onClose={() => setError(null)}>
-            {error}
+        {demoMachines && (
+          <MuiAlert severity="info" sx={{ maxWidth: 320 }}>
+            Machine telemetry unavailable. Machine cards and totals below are demo data.
           </MuiAlert>
         )}
       </Box>
@@ -76,8 +84,8 @@ export default function Dashboard() {
         {[
           { label: 'Total Devices', value: machines.length, color: 'primary.main', icon: null },
           { label: 'Online', value: onlineCount, color: 'success.main', icon: null },
-          { label: 'Avg Health', value: `${avgHealth}%`, color: avgHealth >= 85 ? 'success.main' : avgHealth >= 65 ? 'warning.main' : 'error.main', icon: null },
-          { label: 'Active Alerts', value: alerts.length, color: alerts.length > 0 ? 'error.main' : 'success.main', icon: null },
+          { label: 'Avg Health', value: machines.length ? `${avgHealth}%` : '—', color: avgHealth >= 85 ? 'success.main' : avgHealth >= 65 ? 'warning.main' : 'error.main', icon: null },
+          { label: 'Active Alerts', value: alertTotal ?? '—', color: alertTotal === null ? 'text.secondary' : alertTotal > 0 ? 'error.main' : 'success.main', icon: null },
         ].map((stat, i) => (
           <Grid item xs={6} sm={3} key={i}>
             <Card>
@@ -131,11 +139,13 @@ export default function Dashboard() {
       </Box>
       <Card>
         <List disablePadding>
-          {alerts.length === 0 ? (
+          {alertTotal === null ? (
+            <ListItem><ListItemText primary="Alerts are unavailable" secondary="Current alert status is unknown." /></ListItem>
+          ) : alerts.length === 0 ? (
             <ListItem>
               <Box display="flex" alignItems="center" gap={1.5} py={1}>
                 <StatusDot status="healthy" size={10} />
-                <ListItemText primary="No active alerts" secondary="All systems operating within normal parameters" primaryTypographyProps={{ color: 'success.main', fontWeight: 500 }} />
+                <ListItemText primary="No active alerts" secondary="The service returned no new alerts." primaryTypographyProps={{ color: 'success.main', fontWeight: 500 }} />
               </Box>
             </ListItem>
           ) : (

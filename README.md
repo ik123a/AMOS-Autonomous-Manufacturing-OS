@@ -255,3 +255,23 @@ Proprietary — see [LICENSE](LICENSE). All rights reserved.
 ---
 
 **Built with the vision of making every factory floor predictive, not reactive.**
+### Dashboard smoke check (synthetic data)
+
+From `dashboard/` with Node.js 22+:
+
+```sh
+npm ci
+npm run build
+npm install --no-save --package-lock=false @playwright/test
+npx playwright install chromium
+node tests/alerts-smoke.mjs
+```
+
+This runs the built dashboard and local HTTP stubs on ports 4187, 8002, and
+8003. It checks the API proxy, a simulated acknowledgement, empty results,
+outage/retry, and malformed alert responses. Stop any local AMOS services on
+those ports first. No plant hardware, Slack webhook, or live data is involved.
+
+A successful empty alert result is shown as empty. A failed or malformed
+response is shown as unavailable, not as normal operation or sample alerts.
+The overview labels sample machine cards whenever their real endpoint is down.

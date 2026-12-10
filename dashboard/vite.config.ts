@@ -6,31 +6,21 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // TSDB Service — machines, telemetry, analytics
-      '/api/machines': {
+      // Keep these prefixes aligned with src/services/api.ts and the FastAPI routes.
+      '^/api/v1/(machines|summary|timeseries|anomalies)(/|\\?|$)': {
         target: 'http://localhost:8002',
         changeOrigin: true,
       },
-      '/api/analytics': {
+      '^/api/v1/health(\\?|$)': {
         target: 'http://localhost:8002',
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/v1\/health/, '/health'),
       },
-      '/api/health': {
-        target: 'http://localhost:8002',
-        changeOrigin: true,
-      },
-      // Alert Service
-      '/api/alerts': {
+      '^/api/v1/alerts(/|\\?|$)': {
         target: 'http://localhost:8003',
         changeOrigin: true,
       },
-      // Ingestion Service
-      '/api/status': {
-        target: 'http://localhost:8001',
-        changeOrigin: true,
-      },
-      // MLOps Service
-      '/api/models': {
+      '^/api/v1/(models|training|inference)(/|\\?|$)': {
         target: 'http://localhost:8004',
         changeOrigin: true,
       },
