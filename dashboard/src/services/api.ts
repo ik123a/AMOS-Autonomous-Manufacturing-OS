@@ -80,11 +80,16 @@ export async function getTimeseries(
 export async function getAlerts(
   deviceId?: string,
   status?: string,
-  severity?: string
+  severity?: string,
+  signal?: AbortSignal
 ): Promise<{ alerts: Alert[]; total: number }> {
   const res = await client.get('/alerts', {
     params: { device_id: deviceId, status, severity },
+    signal,
   });
+  if (!res.data || !Array.isArray(res.data.alerts) || typeof res.data.total !== 'number') {
+    throw new Error('Invalid alert response');
+  }
   return res.data;
 }
 
